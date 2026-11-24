@@ -16,6 +16,7 @@ RO_CLASSES: tuple[str, ...] = (
     "Paladin",
     "Biochemist",
     "Bard/Dancer",
+    "Sage",
 )
 
 CLASS_ALIASES: dict[str, str] = {
