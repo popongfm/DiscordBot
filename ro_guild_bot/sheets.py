@@ -351,7 +351,8 @@ class GuildSheetStore:
         self,
         discord_user_id: str | int,
         new_character_name: str,
-    ) -> MemberProfile | None:
+    ) -> tuple[MemberProfile, MemberProfile] | None:
+        """Return ``(previous, updated)`` profiles, or ``None`` if not registered."""
         with self._lock:
             return self._update_member_fields(
                 discord_user_id,
@@ -362,7 +363,8 @@ class GuildSheetStore:
         self,
         discord_user_id: str | int,
         new_character_class: str,
-    ) -> MemberProfile | None:
+    ) -> tuple[MemberProfile, MemberProfile] | None:
+        """Return ``(previous, updated)`` profiles, or ``None`` if not registered."""
         with self._lock:
             return self._update_member_fields(
                 discord_user_id,
@@ -613,7 +615,7 @@ class GuildSheetStore:
         *,
         character_name: str | None = None,
         character_class: str | None = None,
-    ) -> MemberProfile | None:
+    ) -> tuple[MemberProfile, MemberProfile] | None:
         row_number = self._find_member_row(discord_user_id)
         if row_number is None:
             return None
@@ -634,7 +636,7 @@ class GuildSheetStore:
             self._append_name_change(
                 updated.discord_user_id, existing.character_name, updated.character_name
             )
-        return updated
+        return existing, updated
 
     def _append_name_change(self, discord_user_id: str, old_name: str, new_name: str) -> None:
         """Append one audit row: Discord ID, old name, new name, timestamp.
