@@ -461,7 +461,7 @@ def create_bot(config: BotConfig, store: GuildSheetStore) -> RagnarokGuildBot:
 
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            profile = await _sync_to_sheet(
+            result = await _sync_to_sheet(
                 "change_name",
                 interaction,
                 bot.store.update_character_name,
@@ -472,13 +472,16 @@ def create_bot(config: BotConfig, store: GuildSheetStore) -> RagnarokGuildBot:
             await interaction.followup.send(text["change_name_failed"], ephemeral=True)
             return
 
-        if profile is None:
+        if result is None:
             await interaction.followup.send(text["not_registered"], ephemeral=True)
             return
+        previous, profile = result
         sync_notes = await _sync_discord_profile(
             bot, interaction, profile, sync_nickname=True, sync_class_role=False, lang=lang
         )
-        await _post_member_log(bot, _user_reference(interaction.user), profile, "เปลี่ยนชื่อตัวละคร")
+        await _post_member_log(
+            bot, _user_reference(interaction.user), profile, "เปลี่ยนชื่อตัวละคร", previous=previous
+        )
         await interaction.followup.send(
             _with_sync_notes(
                 text["change_name_done"].format(character_name=profile.character_name), sync_notes
@@ -499,7 +502,7 @@ def create_bot(config: BotConfig, store: GuildSheetStore) -> RagnarokGuildBot:
 
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            profile = await _sync_to_sheet(
+            result = await _sync_to_sheet(
                 "change_class",
                 interaction,
                 bot.store.update_character_class,
@@ -510,13 +513,16 @@ def create_bot(config: BotConfig, store: GuildSheetStore) -> RagnarokGuildBot:
             await interaction.followup.send(text["change_class_failed"], ephemeral=True)
             return
 
-        if profile is None:
+        if result is None:
             await interaction.followup.send(text["not_registered"], ephemeral=True)
             return
+        previous, profile = result
         sync_notes = await _sync_discord_profile(
             bot, interaction, profile, sync_nickname=False, sync_class_role=True, lang=lang
         )
-        await _post_member_log(bot, _user_reference(interaction.user), profile, "เปลี่ยนอาชีพ")
+        await _post_member_log(
+            bot, _user_reference(interaction.user), profile, "เปลี่ยนอาชีพ", previous=previous
+        )
         await interaction.followup.send(
             _with_sync_notes(
                 text["change_class_done"].format(character_class=profile.character_class), sync_notes
@@ -1349,24 +1355,46 @@ async def _post_absence_to_officer_channel(
     return True
 
 
+def _member_log_embed(
+    member_reference: str,
+    profile: MemberProfile,
+    action: str,
+    previous: MemberProfile | None = None,
+) -> discord.Embed:
+    """Build the member-log card; a changed name or class also shows its old value."""
+    embed = discord.Embed(title=action, color=discord.Color.green())
+    embed.add_field(name="สมาชิก", value=member_reference, inline=False)
+    embed.add_field(name="รหัสสมาชิก", value=profile.member_id or "-", inline=True)
+
+    if previous is not None and previous.character_name != profile.character_name:
+        embed.add_field(name="ชื่อตัวละครเดิม", value=previous.character_name or "-", inline=True)
+        embed.add_field(name="ชื่อตัวละครใหม่", value=profile.character_name, inline=True)
+    else:
+        embed.add_field(name="ตัวละคร", value=profile.character_name, inline=True)
+
+    if previous is not None and previous.character_class != profile.character_class:
+        embed.add_field(name="อาชีพเดิม", value=previous.character_class or "-", inline=True)
+        embed.add_field(name="อาชีพใหม่", value=profile.character_class, inline=True)
+    else:
+        embed.add_field(name="อาชีพ", value=profile.character_class, inline=True)
+
+    embed.add_field(name="ชื่อเล่น", value=profile.real_nickname, inline=True)
+    embed.set_footer(text=f"อัปเดตเมื่อ {profile.updated_at}")
+    return embed
+
+
 async def _post_member_log(
     bot: RagnarokGuildBot,
     member_reference: str,
     profile: MemberProfile,
     action: str,
+    previous: MemberProfile | None = None,
 ) -> bool:
     channel = await _get_log_channel(bot, bot.config.member_log_channel_id, "member log")
     if channel is None:
         return False
 
-    embed = discord.Embed(title=action, color=discord.Color.green())
-    embed.add_field(name="สมาชิก", value=member_reference, inline=False)
-    embed.add_field(name="รหัสสมาชิก", value=profile.member_id or "-", inline=True)
-    embed.add_field(name="ตัวละคร", value=profile.character_name, inline=True)
-    embed.add_field(name="อาชีพ", value=profile.character_class, inline=True)
-    embed.add_field(name="ชื่อเล่น", value=profile.real_nickname, inline=True)
-    embed.set_footer(text=f"อัปเดตเมื่อ {profile.updated_at}")
-
+    embed = _member_log_embed(member_reference, profile, action, previous)
     try:
         await channel.send(embed=embed)
     except discord.DiscordException:
