@@ -116,9 +116,27 @@ When a member registers or changes their profile, the bot also tries to sync Dis
 
 Guild-scoped slash commands are synced when the bot starts, so command changes should appear quickly in that server.
 
+## Error alerts (optional)
+
+bot-hosting.net restarts the bot after a crash but tells no one. Set `ERROR_WEBHOOK_URL` and the bot posts to a private Discord channel:
+
+- every ERROR or CRITICAL log line, with the end of its traceback (Sheets sync failures, failed backups, unhandled errors in commands, buttons and events);
+- a note each time the process starts, and when it is online;
+- a warning when it can't connect to Discord at startup.
+
+The same error repeated within 10 minutes is sent once, followed by one "happened N more times" note, and at most 10 alerts go out per minute. Alerts are sent from a background thread, never ping anyone, and are skipped quietly if the URL is missing or wrong.
+
+Setup:
+
+1. In Discord, open the private channel's settings → Integrations → Webhooks → New Webhook, then Copy Webhook URL.
+2. Add `ERROR_WEBHOOK_URL=<that URL>` to the bot's `.env` (on bot-hosting.net, in the bot's files) and restart the bot.
+3. To get a phone notification for every alert, set that channel's notifications to All Messages.
+
+Treat the URL like a password: anyone who has it can post in that channel. If it leaks, delete the webhook in Discord and make a new one.
+
 ## Local Tests
 
-The tests (validation and `/voice-count`) do not need Discord or Google credentials.
+The tests (validation, `/voice-count` and error alerts) do not need Discord or Google credentials.
 
 ```bash
 python3 -m unittest

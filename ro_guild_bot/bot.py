@@ -17,8 +17,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from ro_guild_bot import alerts
 from ro_guild_bot.classes import RO_CLASSES, autocomplete_classes, resolve_class
-from ro_guild_bot.config import BotConfig, load_config
+from ro_guild_bot.config import BotConfig, load_alert_webhook_url, load_config
 from ro_guild_bot.sheets import (
     STATUS_APPROVED,
     STATUS_REJECTED,
@@ -316,6 +317,7 @@ class RagnarokGuildBot(commands.Bot):
         self.guild_object = discord.Object(id=config.discord_guild_id)
         self._last_backup = 0.0
         self._backup_lock = asyncio.Lock()
+        self._announced_online = False
 
     async def setup_hook(self) -> None:
         # Rebuilds Approve / Reject buttons from their custom_id, so cards
@@ -326,6 +328,10 @@ class RagnarokGuildBot(commands.Bot):
 
     async def on_ready(self) -> None:
         logger.info("Logged in as %s (%s)", self.user, self.user.id if self.user else "unknown")
+        # on_ready can fire again after a gateway reconnect; announce once per bot.
+        if not self._announced_online:
+            self._announced_online = True
+            alerts.notify(f"✅ **Bot is online** as {self.user}.")
 
     async def on_app_command_completion(
         self,
@@ -1650,15 +1656,25 @@ def run() -> None:
         "ro_guild_bot starting (build: login-backoff-retry v3, %s)",
         "IPv4-forced" if FORCE_IPV4 else "IPv4+IPv6",
     )
-    config = load_config()
-    store = GuildSheetStore.from_service_account_file(
-        credentials_path=config.google_service_account_file,
-        spreadsheet_id=config.google_sheet_id,
+    # Alerts first, so even a bad .env or Sheets key is reported to Discord.
+    alerts.setup_alerts(load_alert_webhook_url())
+    alerts.notify(
+        "🔄 **Bot process started.** If nobody restarted it on purpose, "
+        "the host restarted it after a crash or a server reboot."
     )
     try:
+        config = load_config()
+        store = GuildSheetStore.from_service_account_file(
+            credentials_path=config.google_service_account_file,
+            spreadsheet_id=config.google_sheet_id,
+        )
         asyncio.run(_run_bot(config, store))
     except KeyboardInterrupt:
         logger.info("Bot stopped.")
+    except Exception:
+        logger.critical("Bot crashed and is exiting. The host will restart it.", exc_info=True)
+        alerts.flush()
+        raise
 
 
 def _retry_after_seconds(exc: BaseException) -> float:
@@ -1749,6 +1765,12 @@ async def _run_bot(config: BotConfig, store: GuildSheetStore) -> None:
                 attempt,
                 _describe_exc(exc),
                 delay,
+            )
+            # Collapsed by key, so a long outage sends one alert plus a count.
+            alerts.notify(
+                f"⚠️ **Can't connect to Discord** (attempt {attempt}): {_describe_exc(exc)}. "
+                f"Retrying in {delay:.0f}s.",
+                key="startup-failure",
             )
         finally:
             if not bot.is_closed():

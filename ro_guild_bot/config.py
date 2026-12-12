@@ -49,6 +49,17 @@ def _optional_int(name: str) -> int | None:
         raise RuntimeError(f"{name} must be a Discord numeric ID") from exc
 
 
+def load_alert_webhook_url() -> str | None:
+    """Optional Discord webhook for error/restart alerts (see alerts.py).
+
+    Read separately from load_config so alerts can start before the rest of
+    the config is validated, and report a broken .env too.
+    """
+    load_dotenv()
+    value = os.getenv("ERROR_WEBHOOK_URL")
+    return value.strip() if value and value.strip() else None
+
+
 def load_config() -> BotConfig:
     load_dotenv()
 
